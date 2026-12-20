@@ -500,7 +500,7 @@ def _commit(con: duckdb.DuckDBPyConnection, batch: list[Outcome]) -> None:
         ],
     )
 
-    edge_rows = []
+    edge_rows: list[tuple[Any, ...]] = []
     link_rows = []
     for o in batch:
         for seq, e in enumerate(o.edges):

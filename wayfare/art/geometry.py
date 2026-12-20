@@ -150,13 +150,21 @@ def parse_bbox(text: str) -> Bounds:
             raise ValueError(f"{name}={lat} is out of range; latitudes run -90 to 90")
 
     b = Bounds(min_lon, min_lat, max_lon, max_lat)
+    # Measured after the Mercator cut-off, beyond which every latitude lands on one
+    # line. A window with no width or height there divides by zero in `Projection`.
+    lat_span = _clamp_lat(max_lat) - _clamp_lat(min_lat)
+    if min(max_lon - min_lon, lat_span) < _MIN_SPAN:
+        raise ValueError(
+            f"{text!r} is too small to draw; each side must cover at least {_MIN_SPAN:g} "
+            f"degrees, between latitudes -{_MERC_MAX_LAT:.2f} and {_MERC_MAX_LAT:.2f}"
+        )
     # Range checks cannot catch a swapped pair here: a UK latitude near 51 is a
     # perfectly valid longitude, and a UK longitude near -3 is a valid latitude, so
     # lat,lon order parses cleanly and silently puts the window off West Africa.
     # What does catch it is that the data only covers these islands.
     if not b.hits([ISLES.min_lon, ISLES.max_lon], [ISLES.min_lat, ISLES.max_lat]):
         log.warning(
-            "%s lies outside the British Isles, so the render will be empty. "
+            "%r lies outside the British Isles, so the render will be empty. "
             "The order is minlon,minlat,maxlon,maxlat -- lon first, not lat.",
             text,
         )
@@ -165,6 +173,14 @@ def parse_bbox(text: str) -> Bounds:
 
 # Web Mercator's cut-off, where y runs to infinity.
 _MERC_MAX_LAT = 85.05112878
+
+# The smallest side `parse_bbox` accepts, in degrees. Coordinates are stored in
+# micro-degrees, so there is nothing to see in a narrower window.
+_MIN_SPAN = 1e-6
+
+
+def _clamp_lat(lat: float) -> float:
+    return min(max(lat, -_MERC_MAX_LAT), _MERC_MAX_LAT)
 
 
 def _merc(lon: float, lat: float) -> tuple[float, float]:
@@ -175,7 +191,7 @@ def _merc(lon: float, lat: float) -> tuple[float, float]:
     compass bearing. `spectrum` leans on that second property directly. The earth
     radius is omitted because :meth:`Projection.fit` normalises the scale anyway.
     """
-    phi = math.radians(min(max(lat, -_MERC_MAX_LAT), _MERC_MAX_LAT))
+    phi = math.radians(_clamp_lat(lat))
     return math.radians(lon), math.log(math.tan(math.pi / 4 + phi / 2))
 
 

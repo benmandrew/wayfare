@@ -35,6 +35,7 @@ import json
 import os
 import re
 import socketserver
+import string
 import threading
 import time
 from collections import OrderedDict
@@ -142,6 +143,8 @@ MAX_DIMENSION = 12_000
 MAX_PIXELS = 64_000_000
 MAX_SCALE = 4.0
 MAX_CAPTION = 120
+# The longest side cairo will make an image surface. Past it the render is a 500.
+MAX_PNG_SIDE = 32_767
 
 # Query-spec limits. A filter becomes an `IN (...)` list of bound parameters, so a
 # URL repeating `operator=` a few thousand times would have the server build the
@@ -232,7 +235,8 @@ class ArtRequest:
     def key(self) -> str:
         o = self.opts
         return "|".join(
-            str(x)
+            # repr, so that a caption reading "None" is not the absence of one.
+            repr(x)
             for x in (
                 self.area,
                 self.style,
@@ -407,10 +411,11 @@ def _colour(raw: str) -> art.RGB:
     """
     text = raw.lstrip("#")
     if len(text) == 6 and "," not in text:
-        try:
-            r, g, b = (int(text[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
-        except ValueError:
-            raise BadRequest(f"background={raw!r} is not a hex colour") from None
+        # Checked here because `int` also takes a sign, which would put a component
+        # below zero.
+        if not all(c in string.hexdigits for c in text):
+            raise BadRequest(f"background={raw!r} is not a hex colour")
+        r, g, b = (int(text[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
         return (r, g, b)
     parts = [p.strip() for p in text.split(",")]
     if len(parts) != 3:
@@ -473,6 +478,15 @@ def parse_art(query: str) -> ArtRequest:
             f"over the {MAX_PIXELS / 1e6:.0f} limit. Narrow the window, or drop the "
             "width or the scale."
         )
+    # A long thin window can be inside the pixel budget and still have a side cairo
+    # refuses. SVG has no such limit.
+    side = round(max(width, drawn_height) * scale)
+    if fmt == ".png" and side > MAX_PNG_SIDE:
+        raise BadRequest(
+            f"{width}x{drawn_height} at {scale:g}x has a side of {side} pixels, over "
+            f"the {MAX_PNG_SIDE} a PNG can have here. Use a squarer window, drop the "
+            "width or the scale, or ask for format=svg."
+        )
 
     caption = _one(q, "caption")
     if caption and len(caption) > MAX_CAPTION:
@@ -485,8 +499,13 @@ def parse_art(query: str) -> ArtRequest:
     if not bounds.hits(
         [art.ISLES.min_lon, art.ISLES.max_lon], [art.ISLES.min_lat, art.ISLES.max_lat]
     ):
+        # The parsed numbers and never `area` as it was sent: this goes out as a
+        # response header, and `float` accepts line breaks around a number.
+        window = ",".join(
+            str(v) for v in (bounds.min_lon, bounds.min_lat, bounds.max_lon, bounds.max_lat)
+        )
         warning = (
-            f"{area} lies outside the British Isles, so this render is empty. The "
+            f"{window} lies outside the British Isles, so this render is empty. The "
             "order is minlon,minlat,maxlon,maxlat -- lon first, not lat."
         )
 
