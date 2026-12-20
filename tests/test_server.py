@@ -176,6 +176,25 @@ def test_the_pixel_budget_catches_what_the_width_cap_cannot():
     assert server.parse_art("bbox=-3.30,51.40,-3.29,53.40&width=64").opts.width_px == 64
 
 
+@pytest.mark.parametrize(
+    "query", ["bbox=0,-1,8,85&width=1600", "area=cardiff&width=12000&height=64&scale=4"]
+)
+def test_a_side_longer_than_cairo_allows_is_rejected(query):
+    """Both are inside the pixel budget, and cairo would refuse to make the surface."""
+    with pytest.raises(server.BadRequest, match="over the 32767"):
+        server.parse_art(query)
+    assert server.parse_art(f"{query}&format=svg").fmt == ".svg"
+
+
+@pytest.mark.parametrize(
+    "window", ["0,0,5e-324,1", "0,0,1e-320,1", "0,0,1,1e-9", "0,86,1,89", "0,-89,1,-86"]
+)
+def test_a_window_with_no_size_once_projected_is_rejected(window):
+    """These passed the parser and then divided by zero, or overflowed."""
+    with pytest.raises(server.BadRequest, match="too small to draw"):
+        server.parse_art(f"bbox={window}&height=200")
+
+
 def test_scale_is_ignored_rather_than_accepted_for_svg():
     """SVG is resolution independent, so a scale that did nothing would still split
     the cache and the ETag."""
@@ -203,6 +222,7 @@ def test_background_takes_hex_or_floats(raw, expected):
     ("raw", "match"),
     [
         ("zzzzzz", "not a hex colour"),
+        ("-1-1-1", "not a hex colour"),
         ("0.1,0.2", "three 0-1 floats"),
         ("0.1,0.2,1.4", "outside 0 to 1"),
         ("0.1,0.2,dark", "not a number"),
@@ -221,6 +241,15 @@ def test_a_lat_lon_window_warns_rather_than_failing():
     assert request.warning is not None
     assert "lon first" in request.warning
     assert server.parse_art(f"bbox={builders.WINDOW_Q}").warning is None
+
+
+def test_the_warning_never_repeats_what_was_sent():
+    """It becomes a response header, and `float` ignores the line breaks that would
+    end the header early."""
+    warning = server.parse_art("bbox=0,0,%0d%0a%0d%0a1,1").warning
+    assert warning is not None
+    assert warning.isprintable()
+    assert warning.startswith("0.0,0.0,1.0,1.0 lies outside")
 
 
 def test_a_bare_request_asks_for_the_original_query():
@@ -313,6 +342,10 @@ def test_an_overlong_caption_is_rejected():
 )
 def test_every_drawn_parameter_reaches_the_cache_key(query):
     assert server.parse_art(query).key != server.parse_art(BASE).key
+
+
+def test_a_caption_reading_none_is_not_the_absence_of_one():
+    assert server.parse_art(f"{BASE}&caption=None").key != server.parse_art(BASE).key
 
 
 def test_the_warning_is_not_part_of_the_key():
