@@ -512,7 +512,9 @@ def _dedupe_reversed(members: list[Member]) -> list[Member]:
     """
     seen: dict[tuple[Point, ...], Member] = {}
     for edge_id, pts in members:
-        key = tuple(pts) if pts[0] <= pts[-1] else tuple(reversed(pts))
+        # The smaller of the two orders, which names a closed loop the same way from
+        # either direction. Comparing the ends cannot: a loop starts where it stops.
+        key = min(tuple(pts), tuple(reversed(pts)))
         kept = seen.get(key)
         # Keep the lower edge id so the segment's name does not depend on row order.
         if kept is None or edge_id < kept[0]:

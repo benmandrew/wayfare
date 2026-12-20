@@ -119,6 +119,15 @@ def test_a_closed_loop_still_comes_out_once():
     assert len(out[0][1]) == 5  # four edges, first vertex repeated to close
 
 
+def test_opposite_directions_of_a_closed_loop_collapse():
+    """A loop starts and ends at one point, so its ends do not say which way it runs.
+    Found by fuzzing."""
+    loop = [A, B, (10, 10), A]
+    out = publish.coalesce([_row(1, loop, ["42"]), _row(2, loop[::-1], ["42"])])
+    assert len(out) == 1
+    assert out[0][0]["id"] == 1
+
+
 def test_different_ways_are_never_merged():
     out = publish.coalesce(
         [_row(1, [A, B], ["42"], way_id=1), _row(2, [B, C], ["42"], way_id=2)]
