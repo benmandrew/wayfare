@@ -368,6 +368,13 @@ def _add_publish_parser(sub: _Sub) -> None:
         "the road export either way, because it is the band that carries the way id "
         "and the info card",
     )
+    p.add_argument(
+        "--allow-shrink",
+        action="store_true",
+        help="replace the archive even if the new one is under "
+        f"{config.MIN_ARCHIVE_RATIO * 100:.0f} percent of its size. Without this a "
+        "publish refuses, because that is what a feed missing an operator looks like",
+    )
     _archive_args(p)
 
 
@@ -777,6 +784,7 @@ def _cmd_publish(args: argparse.Namespace) -> int:
             out=_archive_out(args),
             from_export=export,
             overview=args.overview_export,
+            allow_shrink=args.allow_shrink,
         )
     log.info("done: %s", out)
     return 0

@@ -541,7 +541,7 @@ def test_a_publish_never_shows_a_half_built_archive(
         # What the directory holds is read *after* the pass has written its output,
         # since it is the intermediates a publish must not leave on offer.
         result = stubbed(cmd, **kwargs)
-        Path(builders.argv_map(cmd)["-o"]).write_bytes(b"the new one")
+        Path(builders.argv_map(cmd)["-o"]).write_bytes(b"the new archive, whole")
         seen.append(
             (sorted(p.name for p in out.parent.glob("*.pmtiles")), out.read_bytes())
         )
@@ -555,8 +555,47 @@ def test_a_publish_never_shows_a_half_built_archive(
     # it is the one that was there before, whole.
     assert seen == [(["great_britain.pmtiles"], b"the previous archive")] * 5
     # Swapped only at the end, and the scratch directory taken away with it.
-    assert out.read_bytes() == b"the new one"
+    assert out.read_bytes() == b"the new archive, whole"
     assert [p.name for p in out.parent.iterdir()] == ["great_britain.pmtiles"]
+
+
+def _publish_over(monkeypatch, tmp_path, old: int, new: int, **kwargs) -> Path:
+    """Publish an archive of `new` bytes over one of `old`."""
+    out = tmp_path / "out" / "northern_ireland.pmtiles"
+    out.parent.mkdir(parents=True)
+    out.write_bytes(b"o" * old)
+    stubbed = publish.subprocess.run
+
+    def sized(cmd, **kw):
+        result = stubbed(cmd, **kw)
+        Path(builders.argv_map(cmd)["-o"]).write_bytes(b"n" * new)
+        return result
+
+    monkeypatch.setattr(publish.subprocess, "run", sized)
+    src = write_geojsonl(tmp_path / "edges.geojsonl", [1, 2, 3])
+    publish.build_tiles(src, out, **kwargs)
+    return out
+
+
+def test_an_archive_that_lost_most_of_its_network_is_refused(
+    tippecanoe_calls, monkeypatch, tmp_path
+):
+    """October 2026: a feed without Ulsterbus passed every other gate."""
+    with pytest.raises(RuntimeError, match="--allow-shrink"):
+        _publish_over(monkeypatch, tmp_path, old=620, new=54)
+    out = tmp_path / "out" / "northern_ireland.pmtiles"
+    assert out.read_bytes() == b"o" * 620
+    assert [p.name for p in out.parent.iterdir()] == ["northern_ireland.pmtiles"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "allow"), [(100, 70, False), (54, 620, False), (620, 54, True)]
+)
+def test_an_ordinary_or_permitted_change_of_size_is_published(
+    tippecanoe_calls, monkeypatch, tmp_path, old, new, allow
+):
+    out = _publish_over(monkeypatch, tmp_path, old, new, allow_shrink=allow)
+    assert out.stat().st_size == new
 
 
 def test_dropping_is_reported_not_silent(caplog):
@@ -695,7 +734,13 @@ def _stub_build(monkeypatch, tmp_path) -> dict:
     seen: dict[str, Any] = {}
 
     def fake_build_tiles(
-        path, out=None, attribution=None, segments=None, track=None, overview=None
+        path,
+        out=None,
+        attribution=None,
+        segments=None,
+        track=None,
+        overview=None,
+        allow_shrink=False,
     ):
         seen.update(out=out, attribution=attribution)
         return out
@@ -826,7 +871,9 @@ def _run_publish(monkeypatch, tmp_path, argv, build=None):
 
     seen = {}
 
-    def fake_build(con, region=None, out=None, from_export=None, overview=None):
+    def fake_build(
+        con, region=None, out=None, from_export=None, overview=None, allow_shrink=False
+    ):
         seen.update(region=region, out=out, from_export=from_export)
         if build is not None:
             return build(con, region=region, out=out)
@@ -1000,7 +1047,9 @@ def test_from_export_publishes_without_touching_the_database(monkeypatch, tmp_pa
     )
     seen = {}
 
-    def fake_build(con, region=None, out=None, from_export=None, overview=None):
+    def fake_build(
+        con, region=None, out=None, from_export=None, overview=None, allow_shrink=False
+    ):
         seen.update(con=con, from_export=from_export)
         return tmp_path / "bus.pmtiles"
 
