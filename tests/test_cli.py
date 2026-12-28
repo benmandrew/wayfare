@@ -427,6 +427,14 @@ def test_publish_hands_the_region_and_the_archive_path_over(monkeypatch, root, c
     assert con.closed == 1
 
 
+def test_publish_refuses_a_shrunken_archive_unless_told(monkeypatch, root, con):
+    got = spy(monkeypatch, publish, "build", Path("out.pmtiles"))
+    assert cli.main(["publish"]) == 0
+    assert got.kwargs["allow_shrink"] is False
+    assert cli.main(["publish", "--allow-shrink"]) == 0
+    assert got.kwargs["allow_shrink"] is True
+
+
 def test_publish_from_an_export_opens_no_database(monkeypatch, root):
     """The one publish reaching for a data root whose database is gone."""
     monkeypatch.setattr(

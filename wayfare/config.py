@@ -651,6 +651,10 @@ DETAIL_ZOOM = 11
 # in the publish scratch directory. It changes one thing a reader can see: a merged run
 # is one feature sharing one id, so a hover below DETAIL_ZOOM lights the whole run.
 MERGE_OVERVIEW = True
+
+# A publish refuses an archive smaller than this share of the one it would replace.
+# Feeds shrink with the season, and the fault this stops was a drop to 9%.
+MIN_ARCHIVE_RATIO = 0.7
 # How many features each overview band may carry, and **both are None: the overview
 # is not capped, and everything below is switched off.**
 #

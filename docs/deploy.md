@@ -36,6 +36,12 @@ Both counts are mode-aware, because a tram never gets a `match_status` row and i
 
 Every number in that funnel counts *matchable* patterns only. `patterns_by_mode` counts live patterns per mode beside it, and that census is the only place a mode going missing is visible.
 
+## A much smaller archive is refused
+
+`publish` stops if the new archive is under 70% of the size of the one it would replace, and the old one stays served. The two counts above cannot see a feed that lost an operator: its patterns read as departed, so nothing is pending. On 3 and 10 October 2026 that published Northern Ireland without Ulsterbus, at 541 KB against 6.2 MB.
+
+If the drop is real, publish once by hand with `wayfare publish --name-by-region --allow-shrink`.
+
 ## The three Overpass stages run after the gate
 
 `trace` draws the modes with no road under them and no operator geometry, `snap` gives the rail an operator does publish a shape for the way ids that shape does not carry, and `routes` draws the modes with no timetable at all. All three depend on Overpass, a third party's metered public service, so each is followed by `|| echo` and the run carries on. A pattern none of them draws keeps no status row, so the next refresh selects it again unchanged.

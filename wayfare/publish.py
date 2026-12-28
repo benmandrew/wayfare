@@ -782,6 +782,7 @@ def build_tiles(
     segments: Path | None = None,
     track: Path | None = None,
     overview: Path | None = None,
+    allow_shrink: bool = False,
 ) -> Path:
     """Build the road bands and a pass per extra layer, and join them into one archive.
 
@@ -890,6 +891,8 @@ def build_tiles(
         joined = tmp / out.name
         _tile_join(joined, parts)
         size = joined.stat().st_size
+        if not allow_shrink:
+            _refuse_shrink(size, out)
         # Path.replace, not shutil.move: a rename within one filesystem is atomic, so
         # a reader either gets the whole old archive or the whole new one. Writing
         # the final path directly leaves a window -- a republish is minutes of a file
@@ -1053,6 +1056,25 @@ def _tippecanoe(band: _Band, geojsonl: Path, out: Path, *, attribution: str) -> 
     _report_dropping(proc.stderr)
 
 
+def _refuse_shrink(size: int, out: Path) -> None:
+    """Stop before a much smaller archive replaces the one being served.
+
+    A feed that loses an operator is still a valid feed: its patterns read as
+    departed, nothing is pending, and the archive builds. In October 2026 that
+    published Northern Ireland at 541 KB against 6.2 MB, without Ulsterbus. The
+    size of the archive it would replace is the one check that covers every cause.
+    """
+    if not out.exists():
+        return
+    old = out.stat().st_size
+    if size < old * config.MIN_ARCHIVE_RATIO:
+        raise RuntimeError(
+            f"the new {out.name} is {size / 1e6:.2f} MB and the one it replaces is "
+            f"{old / 1e6:.2f} MB, so the feed has probably lost services. The old "
+            "archive is kept. Pass --allow-shrink if the drop is real."
+        )
+
+
 def _tile_join(out: Path, parts: list[Path]) -> None:
     cmd = ["tile-join", "-o", str(out), "--force", "-pk", *[str(p) for p in parts]]
     # S603: as above -- a fixed argv of flags and paths this module built.
@@ -1199,6 +1221,7 @@ def build(
     out: Path | None = None,
     from_export: Path | None = None,
     overview: Path | None = None,
+    allow_shrink: bool = False,
 ) -> Path:
     """Export the matched network and build the archive from it.
 
@@ -1234,4 +1257,5 @@ def build(
         segments=export_segments_geojsonl(con) if con is not None else None,
         track=export_track_geojsonl(con) if con is not None else None,
         overview=overview,
+        allow_shrink=allow_shrink,
     )
